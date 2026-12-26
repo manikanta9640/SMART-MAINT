@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-import os
+import threading
 
 import pandas as pd
 import plotly.express as px
@@ -37,8 +37,14 @@ ALLOWED_TABLES = [
     "demand_forecasts_and_alerts",
 ]
 
+@st.cache_resource
+def planner_lock():
+    """Stops two visitors rewriting the plan tables at the same moment."""
+    return threading.Lock()
+
+
 st.title("AI-Based Spare Parts Demand & Maintenance Prioritization Planner")
-st.caption("Connected to Microsoft SQL Server (`SmartMaint`) via pyodbc.")
+st.caption("Forecasts, shortage alerts and maintenance priorities for maintenance and stores teams.")
 
 with st.sidebar:
     st.header("Scenario & Simulation Controls")
@@ -46,9 +52,9 @@ with st.sidebar:
     demand_mult = st.slider("Production Demand Multiplier", min_value=0.7, max_value=1.6, value=1.0, step=0.1)
     lead_time_mult = st.slider("Supplier Delay Multiplier", min_value=0.8, max_value=2.0, value=1.0, step=0.1)
 
-    recalc_clicked = st.button("Recalculate AI Plan", type="primary", use_container_width=True)
+    recalc_clicked = st.button("Recalculate AI Plan", type="primary", width="stretch")
     confirm = st.checkbox("Yes, erase all data and load sample data")
-    reseed_clicked = st.button("Load sample data (admin)", disabled=not confirm, use_container_width=True)
+    reseed_clicked = st.button("Load sample data (admin)", disabled=not confirm, width="stretch")
 
 try:
     conn = get_connection()
@@ -73,8 +79,9 @@ try:
         st.info("No data yet. Open 'Enter data' and add at least one asset and one spare part.")
         st.stop()
     # Always recompute so newly entered data shows up
-    run_planner_pipeline(conn, horizon_days=horizon_days, demand_multiplier=demand_mult,
-                         lead_time_multiplier=lead_time_mult)
+    with planner_lock():
+        run_planner_pipeline(conn, horizon_days=horizon_days, demand_multiplier=demand_mult,
+                             lead_time_multiplier=lead_time_mult)
 
     priorities_df = read_sql_df(
         """
@@ -116,7 +123,7 @@ try:
         "1. Maintenance Priorities",
         "2. Spare Parts Demand & Reorders",
         "3. Natural Language Assistant",
-        "4. Data Preprocessing & SQL Server Explorer",
+        "4. Data Preprocessing & Explorer",
     ])
 
     with tab1:
@@ -143,7 +150,7 @@ try:
                     "recommended_action",
                 ]
             ],
-            use_container_width=True,
+            width="stretch",
             hide_index=True,
         )
 
@@ -169,7 +176,7 @@ try:
                 height=340,
                 margin=dict(l=20, r=20, t=40, b=20),
             )
-            st.plotly_chart(fig, use_container_width=True)
+            st.plotly_chart(fig, width="stretch")
 
         with col_right:
             sel_row = priorities_df[priorities_df["asset_id"] == selected_asset].iloc[0]
@@ -188,7 +195,7 @@ try:
             labels={"value": "Units", "canonical_name": "Spare Part", "variable": "Metric"},
         )
         fig_demand.update_layout(height=360, xaxis_tickangle=-30)
-        st.plotly_chart(fig_demand, use_container_width=True)
+        st.plotly_chart(fig_demand, width="stretch")
 
         st.dataframe(
             forecasts_df[
@@ -201,7 +208,7 @@ try:
                     "explanation_text",
                 ]
             ],
-            use_container_width=True,
+            width="stretch",
             hide_index=True,
         )
 
@@ -219,7 +226,7 @@ try:
         ]
         cols = st.columns(3)
         for i, sq in enumerate(sample_qs):
-            if cols[i % 3].button(sq, use_container_width=True):
+            if cols[i % 3].button(sq, width="stretch"):
                 st.session_state["nl_query"] = sq
 
         user_query = st.text_input(
@@ -232,7 +239,7 @@ try:
             st.markdown(response_md)
 
     with tab4:
-        st.subheader("Preprocessed Data & SmartMaint SQL Server Explorer")
+        st.subheader("Preprocessed Data & SmartMaint Database Explorer")
         c_a, c_b = st.columns(2)
         with c_a:
             st.markdown("**Cleaned Duplicate Item Names (`dbo.part_aliases`)**")
@@ -246,25 +253,25 @@ try:
                 """,
                 conn,
             )
-            st.dataframe(aliases, use_container_width=True, hide_index=True)
+            st.dataframe(aliases, width="stretch", hide_index=True)
 
         with c_b:
             st.markdown("**Grouped Maintenance Activities (`dbo.work_orders`)**")
             groups = read_sql_df(
                 """
                 SELECT activity_group, maintenance_type, COUNT(*) AS work_orders,
-                       ROUND(AVG(downtime_hours), 1) AS avg_downtime_hrs
+                       ROUND(CAST(AVG(downtime_hours) AS NUMERIC), 1) AS avg_downtime_hrs
                 FROM dbo.work_orders
                 GROUP BY activity_group, maintenance_type
                 ORDER BY work_orders DESC
                 """,
                 conn,
             )
-            st.dataframe(groups, use_container_width=True, hide_index=True)
+            st.dataframe(groups, width="stretch", hide_index=True)
 
         table_choice = st.selectbox("Browse Any SmartMaint Table", ALLOWED_TABLES)
         if table_choice in ALLOWED_TABLES:
             preview_df = read_sql_df(f"SELECT TOP 100 * FROM dbo.{table_choice}", conn)
-            st.dataframe(preview_df, use_container_width=True, hide_index=True)
+            st.dataframe(preview_df, width="stretch", hide_index=True)
 finally:
     conn.close()

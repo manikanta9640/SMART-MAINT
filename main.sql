@@ -234,3 +234,14 @@ CREATE TABLE dbo.demand_forecasts_and_alerts (
         REFERENCES dbo.spare_parts(part_id)
 );
 GO
+
+-- 11. App logins
+
+IF OBJECT_ID('dbo.app_users', 'U') IS NULL
+CREATE TABLE dbo.app_users (
+    username VARCHAR(50) PRIMARY KEY,
+    salt VARCHAR(32) NOT NULL,
+    pwd_hash VARCHAR(128) NOT NULL,
+    role VARCHAR(10) NOT NULL
+);
+GO

@@ -10,7 +10,6 @@ from datetime import datetime, timedelta
 
 import numpy as np
 import pandas as pd
-import pyodbc
 
 from db_config import get_connection, read_sql_df
 

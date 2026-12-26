@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 
-import pyodbc
 
 from db_config import get_connection, read_sql_df
 

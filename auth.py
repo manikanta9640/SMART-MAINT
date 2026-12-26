@@ -1,19 +1,12 @@
 """Login and sign-up for SmartMaint. Create an admin with:  python auth.py"""
 import getpass, hashlib, hmac, os, time
 import streamlit as st
-from db_config import get_connection
+from db_config import get_connection, setting
 
 ROLES = ("admin", "editor", "viewer")
 
 def _hash(password, salt):
     return hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1)
-
-def _ensure_table(conn):
-    cur = conn.cursor()
-    cur.execute("""IF OBJECT_ID('dbo.app_users','U') IS NULL
-        CREATE TABLE dbo.app_users (username VARCHAR(50) PRIMARY KEY, salt VARCHAR(32) NOT NULL,
-        pwd_hash VARCHAR(128) NOT NULL, role VARCHAR(10) NOT NULL)""")
-    conn.commit()
 
 def _find(conn, name):
     cur = conn.cursor()
@@ -36,7 +29,10 @@ def _create(conn, name, pwd, role):
 def require_login(conn):
     """Show log in / sign up until the user signs in; return {name, role}."""
     if "user" not in st.session_state:
-        _ensure_table(conn)
+        # First admin comes from secrets, so no terminal is needed online
+        admin, secret = setting("ADMIN_USERNAME"), setting("ADMIN_PASSWORD")
+        if admin and secret and not _find(conn, admin):
+            _create(conn, admin, secret, "admin")
         login_tab, signup_tab = st.tabs(["Log in", "Sign up"])
         with login_tab, st.form("login"):
             name = st.text_input("Username").strip()
@@ -65,11 +61,21 @@ def require_login(conn):
     if st.sidebar.button("Log out"):
         st.session_state.clear()
         st.rerun()
+    if user["role"] == "admin":
+        with st.sidebar.expander("Manage user roles"):
+            cur = conn.cursor()
+            cur.execute("SELECT username FROM dbo.app_users ORDER BY username")
+            others = [r[0] for r in cur.fetchall() if r[0] != user["name"]]
+            who = st.selectbox("User", others, index=None)
+            role = st.selectbox("New role", ROLES, index=2)
+            if st.button("Change role") and who:
+                cur.execute("UPDATE dbo.app_users SET role = ? WHERE username = ?", (role, who))
+                conn.commit()
+                st.success("Role changed. It applies at their next log in.")
     return user
 
 def main():
     conn = get_connection()
-    _ensure_table(conn)
     name = input("New username: ").strip()
     role = input("Role (admin/editor/viewer): ").strip().lower()
     pwd = getpass.getpass("Password (min 8 characters): ")

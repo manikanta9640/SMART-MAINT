@@ -11,7 +11,6 @@ import re
 from datetime import datetime, timedelta
 
 import numpy as np
-import pyodbc
 
 from db_config import get_connection
 

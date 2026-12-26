@@ -3,3 +3,8 @@ __pycache__/
 .env
 venv/
 .venv/
+.streamlit/secrets.toml
+*.db
+.env.local
+.neon
+node_modules/
